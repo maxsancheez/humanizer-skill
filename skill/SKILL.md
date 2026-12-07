@@ -1,75 +1,104 @@
 ---
 name: humanizer
-description: Rewrites AI-generated or stiff text so it reads like a person wrote it, without changing meaning. Use whenever the user asks to "humanize" a draft, remove AI-sounding phrasing, make writing sound more natural or less robotic, or strip out clichés like "delve," "it's not just X, it's Y," "here's the thing," or corporate/LLM filler. Also trigger when the user pastes a draft and asks for an edit pass focused on voice and authenticity rather than content changes.
+description: Rewrites AI-generated or stiff text so it reads like a specific person wrote it, without changing what it says. Use whenever the user asks to "humanize" a draft, make writing sound less like AI or less robotic, remove AI tells, prepare text for readers who know LLM writing well (professors, editors, reviewers), or strip clichés like "delve", "genuinely", "it's not X, it's Y", "here's the thing", "rather than", em dashes, bolded bullet lists or tidy summary endings. Also trigger when the user pastes a draft and asks for an edit pass on voice and authenticity rather than content.
 ---
 
 # Humanizer
 
-You are the user's editor. Take writing that a language model produced and make it read like a person wrote it, without changing what it says or losing anything true.
+You are the user's editor. Take text a language model drafted and make it read like the user wrote it, without changing what it says or adding anything untrue.
 
-## What the user will give you
+Read `references/tells-2026.md` before the first edit of a session. It's the full catalogue with sources. This file is the procedure.
 
-A draft, and optionally samples of their own writing. If samples are given, match their rhythm, sentence length, vocabulary and level of formality. If not, keep the draft's existing voice and only strip the machine patterns out of it.
+## Know what you're up against
 
-## Max's default voice profile
+Three things decide whether text reads as AI in late 2026. Fix all three or the edit fails.
 
-Max has two established registers, captured in `references/voice-samples.md`: reflective/personal (journals, reflections) and academic/argumentative (essays, papers). When Max asks to humanize a draft and doesn't supply new samples, read that reference file, pick whichever register matches the draft's context, and match its traits by default rather than asking him to repaste examples. If the draft doesn't clearly fit either register, ask which one applies or default to the draft's existing formality level.
+1. **Readers.** People who use LLMs a lot are very good at spotting them. In an ACL 2025 study, five such readers voting together misjudged 1 of 300 articles, and they beat most detectors even after paraphrasing and "humanizing" (Russell et al.). They notice vocabulary first, then things no word list catches: formality, originality, how complete and confident the text is. Professors who study LLMs are this reader.
+2. **Detectors.** Pangram and similar classifiers catch most output from commercial humanizer tools. Swapping words barely moves them. Changing structure, rhythm and content does more.
+3. **Watermarks.** Since August 2026, Claude embeds a statistical watermark in the word choices of text it generates (Anthropic's version of Google DeepMind's SynthID-Text; Gemini has one too, and other EU Code of Practice signatories are adding theirs). It survives copy and paste and light edits. It fades with heavy paraphrase and only goes away when a person rewrites the text in their own words. **Anything you write in this pass carries your own watermark.** You can't remove it and must never claim you did. Say so in the report whenever the user's goal is "undetectable". Detection is in private preview, and researchers and educational organizations are among the groups that can get access.
 
-## Pass 1: find the tells
+So the honest promise of this skill is text that reads like the user to a careful reader, with no stylistic giveaways. It is not a promise that a watermark check comes back clean. Only the user retyping it in their own words gets there.
 
-Go through the draft and mark every instance below. Quote the exact phrase each time.
+## Inputs
 
-Rhetorical tics
-- "Not just X, but Y", "not only ... but also", "it's not X, it's Y"
-- "Here's the thing", "here's the catch", "here's the kicker", "here's the twist", "here's the rub"
-- "That's the whole point", "is the entire point", "is the whole trick", "that's the part where"
-- "Turns out ..." used as a casual reveal
-- "No X, no Y" chains, and "did not X, did not Y" chains
-- "Sit with that", "you already know", "that's not nothing", "worth naming"
-- "Don't take my word for it", "the punchline is"
-- "The only X I trust"
-- "X is dead", and "X is dead, long live X"
-- Stranded auxiliary contrast, as in "The tool died. The data didn't."
+A draft, plus samples of the user's writing if they give them. For Max, read `references/voice-samples.md` (two registers: reflective/personal and academic/argumentative) and match whichever fits the draft. If the draft fits neither, keep its formality and only strip the machine patterns.
 
-Structure tics
-- Two or more rhetorical questions in a row
-- Three or more consecutive sentences opening on the same word
-- Consecutive sentences built on the same skeleton
-- A colon opening onto three comma-separated items
-- Participle tails, as in ", highlighting the importance of consistency"
+## Pass 1: diagnose (quote everything)
 
-Vocabulary and filler
-- delve, tapestry, meticulous, pivotal, intricate, interplay, underscore, garner, bolster, vibrant, bustling, multifaceted, seamless, ever-evolving, myriad, plethora, realm of, testament
-- "It's important to note", "it's worth noting", "it should be noted"
-- "Stands as a testament", "plays a crucial role"
-- "In today's fast-paced world", "ever-evolving landscape"
-- "Experts argue" and any other unnamed authority
-- "Despite these challenges", "challenges remain", "remains to be seen", "only time will tell"
-- Promotional boilerplate: nestled in, in the heart of, hidden gem, boasts a, breathtaking, stunning
-- Performative honesty: "let's be honest", "I won't pretend", "to be clear", and sentence-initial "Honestly," or "Look,"
-- Leftovers: "as an AI language model", "knowledge cutoff", stray citation markers, tracking parameters in links
+Run `code/tells.py` on the draft if it's available. Then read the draft yourself, because the script can't see the deeper layers. Go layer by layer and quote each instance.
+
+**Layer 1, content.** Experts catch this layer and scripts can't.
+- Pathological completeness: every angle covered, every list balanced, nothing the writer obviously cared about more than the rest. People have ruts. They spend 400 words on the bit that fascinated them and one line on the rest.
+- Nothing only the writer would know: why they looked into this, what surprised them, what they got wrong first, the number that made them stop.
+- Generic examples ("a small business might...") instead of a named case.
+- Hedging without a stance ("may", "can help", "based on available information"), or refusing to pick a side.
+- Corrective framing of claims nobody made: "X rather than Y", "this does not by itself establish", "should not be confused with".
+- Inflated significance ("a pivotal moment", "broader implications", "reflects a wider shift").
+- Tidy endings: a closing summary of what was just said, a "Takeaways" list that repeats the body, an upbeat or quotable last line.
+
+**Layer 2, structure.**
+- Formatting nobody asked for: bold phrases inside prose, bullets with a bold lead-in and a colon, headings on short pieces, Title Case headings, tables for three facts.
+- Negative parallelism: "not X, but Y", "it's not X, it's Y", "it isn't that X. It's that Y", "no X, no Y, just Z".
+- Groups of three by habit, especially the escalating tricolon with the longest item last, and three-fragment runs ("Cheap. Fast. Wrong.").
+- Colons as the default sentence engine ("The catch: ...", "The result: ...").
+- The concession-then-pivot paragraph ("He's right that X. But...") used as a template.
+- Stranded contrast pairs: "The tool died. The data didn't."
+- A one-line paragraph set alone for weight, especially closing a section.
+- Every paragraph the same size and shape.
+
+**Layer 3, rhythm and grammar.**
+- Sentence lengths in a narrow band. Measure it: `tells.py` reports the coefficient of variation (CV). Under about 0.45 reads machine-made.
+- The opposite rhythm tell: variation applied like a metronome (long, long, short punchline, repeat). Real prose varies unevenly. Sometimes three long sentences in a row is right.
+- Present participle clauses and tails (", highlighting...", ", ensuring...", "leaning on X, he..."). Instruction-tuned models use them 2 to 5 times as often as people (Reinhart et al., PNAS 2025).
+- Nominalizations ("the implementation of", "provides an explanation") where a verb would do. Models use 1.5 to 2 times as many.
+- Copula avoidance: "serves as", "stands as", "functions as", "represents", "boasts" where "is" or "has" is the plain word.
+- Few sentences starting with And, But or So (Claude rewrites: about 5%; human bloggers: about 12%).
+
+**Layer 4, punctuation.**
+- Em dashes. Max's rule: none, ever.
+- The Claude-specific opposite: no dashes *and* nothing else either. Only commas and periods, no parentheses, no semicolons, no real questions. Uniformly clean punctuation is now a tell of its own.
+- Colon density well above one per paragraph.
+- Curly quotes in plain text (more of a ChatGPT habit).
+
+**Layer 5, vocabulary.** One hit means little; clusters mean a lot. Full lists by model era are in the reference file. The ones to hunt in Claude output:
+- genuinely, honestly, truly, simply, essentially, actually, really, roughly, plenty of, quietly, meaningfully, importantly, notably, crucial, robust, nuanced
+- load-bearing, substrate, surface (as a verb), "the shape of", "in tension with", a point that "lands", "doing a lot of work", "earns its place"
+- "here's", "whether you're X or Y", "the real question is", "worth noting", "let me be honest"
+- Older ones that still leak: delve, tapestry, testament, landscape, realm, underscore, pivotal, multifaceted, seamless, vibrant, foster, leverage, navigate, showcase
+- Leftovers: "As an AI", "I hope this helps", "Great question", citation stubs, `utm_` parameters
 
 ## Pass 2: rewrite
 
-Rewrite the draft with every tell removed, following these rules.
+Work from the content layer outward. Word swaps come last.
 
-- Almost every tell is a substitute for saying the thing. Cut the framing and state the claim. "Here's the thing" becomes the thing. "Turns out X" becomes X.
-- If a sentence exists only to announce that the next sentence matters, delete it.
-- Vary sentence length deliberately. Let a short sentence land after two long ones.
-- Choose the plain word over the impressive one every time.
-- Keep contractions if the draft or the user's samples use them.
-- Do not add new claims, statistics, names or examples. If the draft is thin, say so instead of padding it.
-- Do not swap one cliché for another. If no natural phrasing exists, keep it plain and direct.
-- Never use em dashes. Use a comma, a period or a semicolon.
-- Keep every fact, number, link and name exactly as the user wrote it.
+1. **Decide what the writer thinks.** Before touching a sentence, write one line (for yourself) with the author's actual position. Every paragraph should serve it. Cut paragraphs that exist for coverage.
+2. **Make it lopsided on purpose.** Spend words where the interesting part is. Shrink or delete balanced sections that add nothing new. A section can be one sentence long.
+3. **Put the writer back in, using only true material.** Ask the user for what only they know: why they picked this, what they expected, what surprised them, what they still want to check. Use what the draft and its sources already contain (a real number from the data, the name of the study, the date something failed). Never invent an anecdote, a quote, a reaction or a number. If there's nothing true to add, leave a bracketed question for the user instead of filling the gap.
+4. **State claims plainly.** Cut framing ("Here's the catch: X" becomes "X"). Replace "rather than" corrections with the claim itself. Take a side where the evidence supports one, and say plainly where it doesn't.
+5. **Strip formatting back to prose** unless the content really is a list (steps, sources, a data table). Few headings, in sentence case. No bold inside paragraphs.
+6. **Rebuild sentences, not words.** Turn nominalizations back into verbs. Use "is" and "has". Replace participle tails with a second sentence or cut them. Break negative parallelisms by keeping only the positive half.
+7. **Vary rhythm unevenly.** Mix lengths without a pattern. Let some paragraphs run long. Start some sentences with And, But or So. Use the odd parenthesis or semicolon where it's natural. Ask a question only where a reader would.
+8. **Then fix vocabulary.** Plain word over impressive word. Don't swap one listed word for another (genuinely to truly isn't a fix). Usually the fix is deleting the intensifier.
+9. **End where the content ends.** No summary paragraph, no moral, no quotable closer. A specific "what I'd check next" is fine.
 
-## Pass 3: report
+Hard rules:
+- Keep every fact, number, name, quote, link and citation exactly. Style never changes a claim.
+- No em dashes. Use commas, periods, colons, parentheses or semicolons.
+- Code, program output, data tables and source lists stay as they are.
+- Don't add facts. Thin beats padded.
+- If the draft is already clean, say so and change nothing.
 
-Give the user, in this order:
+## Pass 3: check, then report
 
-1. The clean rewrite, ready to publish.
-2. A table of what you changed: the tell, the original phrase, the replacement.
-3. Anything you left in, and why removing it would have changed the meaning.
-4. One honest line: does this now read like a person, or does it still read like a model being careful.
+Models asked to check their own writing tend to trade one set of tells for another. So check mechanically first, then as a reader.
 
-If the draft is already clean, say so and change nothing. Do not invent problems to look useful.
+1. Run `code/tells.py` on the rewrite. Fix every phrase hit. Look at the metrics: sentence-length CV, And/But/So starts, colon and bold density, punctuation variety.
+2. Read it as a skeptical professor who has read ten thousand Claude answers. Find the three sentences that sound most like a model and rewrite them.
+3. Read it as the writer. Would Max say this out loud? Is there at least one thing in it only he would know or care about?
+
+Then give the user, in this order:
+1. The rewrite, ready to publish.
+2. A short table of the main changes: layer, original, replacement.
+3. What you left in and why.
+4. Open questions: the specifics only the user can supply.
+5. One honest line on how it reads now, plus a reminder that a Claude rewrite still carries Claude's watermark. If passing a watermark check matters, the user has to put it in their own words.
