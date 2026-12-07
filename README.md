@@ -2,7 +2,7 @@
 
 # Humanizer: a Claude skill for editing out AI writing habits
 
-Humanizer is a Claude skill that edits AI-drafted text in three passes. It diagnoses the tells, rewrites without them, and reports what changed. I first built it in October 2026 around a vocabulary list ("delve", "tapestry", "it's not X, it's Y"). In December I rebuilt it after reading the 2026 studies on how people and software actually spot machine text, and the main lesson was that the word list is the least important part. Readers who use LLMs a lot judge structure, rhythm and whether the writer seems to have been there. And Claude now watermarks its output, which no style edit can remove.
+Humanizer is a Claude skill that edits AI-drafted text in three passes. It finds the tells and rewrites without them, then reports what changed. I first built it in October 2026 around a vocabulary list ("delve", "tapestry", "it's not X, it's Y"). In December I rebuilt it after reading the 2026 studies on how people and software actually spot machine text, and the main lesson was that the word list is the least important part. Readers who use LLMs a lot judge structure, rhythm and whether the writer seems to have been there. And Claude now watermarks its output, which no style edit can remove.
 
 ## What the studies found
 
@@ -13,6 +13,10 @@ But those 2024 words have mostly faded, and the people best at spotting AI text 
 And the 2026 studies point the same way. The Economist compared 55,940 sentences from four chatbots against journalism and novels and found that em dashes and "delve" no longer separate well. What does separate is less varied punctuation, "and" as the most overused word, "not X but Y" constructions, runs of three fragments, and blocks of sentences of similar length [9][10]. A vendor study by Zavus (worth weighing as a vendor study) found that Claude Opus 5.5 barely uses em dashes but leans on "plenty of", "roughly" and "genuinely"; its sentence lengths were the most uniform of any model (a coefficient of variation of 0.56, against 0.65 for the human originals), and only 5% of its sentences started with And, But or So, against 12% for people [11]. The same study found that asking a model to check its own draft against a list mostly swaps one set of tells for another.
 
 Detectors are a separate problem. OpenAI withdrew its own classifier in 2023 after it caught 26% of AI text and flagged 9% of human text [5], and detectors flagged more than half of essays by non-native English writers as AI [4]. Current detectors are much stronger. Pangram reports catching over 90% of the output of every commercial humanizer it tested, and it found that the more fluent the humanizer, the easier it was to catch [12]. Wikipedia's editors treat their own list of signs as clues to weigh together, never as proof [6].
+
+A second round of reading, in December 2026, changed the skill more than the word lists did. When professional writers edited LLM paragraphs, most of their changes were to awkward word choice and sentence structure, then to explanation nobody needed and to clichés; the model couldn't make those edits to its own text [16]. Annotators separated human from AI text mostly on concreteness, not vocabulary [17]. LLM arguments use about twice the human rate of tricolons and of hedges that name no reason for doubt, while people ask more real rhetorical questions [18]. The cues lay readers trust, like contractions and first person, turned out not to predict human authorship [19].
+
+The finding that matters most for a humanizer is that LLM rewriting has a direction. Rewriting personal essays made the words longer and the vocabulary more varied. It also cut contractions, "I" and function words while adding commas and dashes. Asking the model to keep the voice only reduced that by about a third [20]. LLM edits also pull an essay's stance toward neutral [21]. Expert human edits got past detectors where LLM edits didn't [22]. So the skill now checks every rewrite against the original for that drift, and it ends by pointing the writer at the spots worth retyping themselves.
 
 ## Claude's watermark
 
@@ -35,13 +39,13 @@ flowchart LR
 
 The diagnosis goes through five layers, from deepest to shallowest. Content comes first (is every angle covered with equal weight? is there any sign the writer was there?), then structure (a template skeleton, bold lead-in bullets, Title Case headings, corrective "X rather than Y" framing), then rhythm and grammar (uniform sentence lengths, participle tails, noun stacks), then punctuation (colon-heavy, no parentheses or semicolons) and finally vocabulary.
 
-The rewrite works in that order too. The skill decides what the writer actually thinks, lets the interesting part take most of the space, and adds insider detail only when it's true, which means asking the user and never inventing an anecdote. After that it states claims plainly, strips formatting that prose can carry, rebuilds the sentences, varies their length unevenly, and only then swaps words. Facts, numbers, code, tables and citations stay exactly as they were. The third pass runs `tells.py` again, reads the result as a skeptical professor would, and reports what changed along with a reminder about the watermark.
+The rewrite works in that order too. The skill first decides what the writer actually thinks and gives the interesting part most of the space. It adds insider detail only when it's true, which means asking the user and never inventing an anecdote. After that it states claims plainly and strips formatting that prose can carry. Then it rebuilds the sentences so their lengths vary, and only at the end does it swap words. Facts, numbers, code, tables and citations stay exactly as they were. The third pass runs `tells.py --compare` against the original and rereads the result as a skeptical professor would. The report lists what changed, the spots the writer should retype themselves, and a reminder about the watermark.
 
 It can also read a private file of my own writing in two registers (reflective and academic) and match whichever fits. That file isn't in this repo.
 
 ## tells.py
 
-`code/tells.py` automates part of Pass 1. It's standard-library Python with regex patterns for rhetorical moves, corrective framing, three eras of AI vocabulary, Claude's own idioms and punctuation, plus sentence-level checks such as the same opener three times running, a colon followed by a list of three, participle tails and bold lead-in bullets. It also reports rhythm metrics, which ended up being more useful to me than the word hits: sentence-length variation, the share of sentences opening with And/But/So, and colons, bold, parentheses and semicolons per thousand words. It exits non-zero when it finds anything, so it can run as a pre-publish check.
+`code/tells.py` automates part of Pass 1. It's standard-library Python with regex patterns for rhetorical moves, corrective framing, three eras of AI vocabulary, Claude's own idioms and punctuation, plus sentence-level checks such as the same opener three times running, a colon followed by a list of three, participle tails and bold lead-in bullets. It also reports rhythm metrics, which ended up being more useful to me than the word hits: sentence-length variation, the share of sentences opening with And/But/So, and colons, bold, parentheses and semicolons per thousand words. It also prints a register line: word length, vocabulary variety (MATTR), function words, contractions, first person, commas, dashes and three-item lists. I checked the thresholds against 41.6k words of Paul Graham's pre-2022 essays, where it finds 0.2 strong tells per thousand words. Hits that also turned up in those essays (em dashes, back-to-back questions, "rather than" and some others) count as weak signals and only count against the text when they're dense. `--compare original rewrite` adds a drift check, which flags a rewrite that is more polished than its source. It exits non-zero when it finds anything, so it can run as a pre-publish check.
 
 ```bash
 cd code
@@ -51,32 +55,35 @@ python3 tells.py samples/ai_draft.txt samples/humanized.txt
 Real output. The first file is a deliberately tell-heavy paragraph and the second is a hand rewrite:
 
 ```
-== samples/ai_draft.txt: 96 words, 19 tells (197.9 per 1,000 words)
-  [rhetorical ] not just X, but Y                "not just a trend, but"
-  [rhetorical ] here's ... setup                 "Here's the"
-  [rhetorical ] turns out                        "Turns out"
-  [rhetorical ] X is dead                        "office isn't dead"
-  [framing    ] inflated significance            "crucial role"
-  [vocabulary ] 2023-25 AI word                  "delve"
-  [vocabulary ] 2023-25 AI word                  "meticulous"
-  [vocabulary ] 2023-25 AI word                  "fostering"
-  [vocabulary ] 2023-25 AI word                  "vibrant"
-  [vocabulary ] 2026 intensifier                 "crucial"
-  [vocabulary ] it's important/worth noting      "It's important to note"
-  [vocabulary ] fast-paced world                 "In today's fast-paced world"
-  [vocabulary ] unnamed authority                "experts argue"
-  [vocabulary ] challenges remain                "Despite these challenges"
-  [vocabulary ] challenges remain                "remains to be seen"
-  [punctuation] em dash                          "—"
-  [structure  ] back-to-back questions           "Why does this matter?"
-  [structure  ] colon + triad                    ": trust, tools, and rhythm."
-  [structure  ] participle tail                  ", fostering a vibrant culture."
+== samples/ai_draft.txt: 96 words, 12 tells (125.0 per 1,000 words); 8 weak signals
+  [rhetorical ] not just X, but Y (weak)                 "not just a trend, but"
+  [rhetorical ] here's ... setup                         "Here's the"
+  [rhetorical ] turns out                                "Turns out"
+  [rhetorical ] X is dead                                "office isn't dead"
+  [framing    ] inflated significance                    "crucial role"
+  [vocabulary ] 2023-25 AI word (weak, dense)            "delve"
+  [vocabulary ] 2023-25 AI word (weak, dense)            "meticulous"
+  [vocabulary ] 2023-25 AI word (weak, dense)            "fostering"
+  [vocabulary ] 2023-25 AI word (weak, dense)            "vibrant"
+  [vocabulary ] 2026 intensifier (weak)                  "crucial"
+  [vocabulary ] it's important/worth noting              "It's important to note"
+  [vocabulary ] fast-paced world                         "In today's fast-paced world"
+  [vocabulary ] unnamed authority                        "experts argue"
+  [vocabulary ] challenges remain                        "Despite these challenges"
+  [vocabulary ] challenges remain                        "remains to be seen"
+  [punctuation] em dash (weak)                           "—"
+  [structure  ] back-to-back questions (weak)            "Why does this matter?"
+  [structure  ] colon + triad                            ": trust, tools, and rhythm."
+  [structure  ] participle tail                          ", fostering a vibrant culture."
   metrics: 11 sentences, mean 8.7 words, CV 0.64, And/But/So 0%, per 1k words: colons 20.8, bold 0.0, parens 0.0, semicolons 0.0
+  register: word length 4.70, MATTR 0.91, function words 42%, per 1k: contractions 52.1, first person 10.4, commas 62.5, dashes 10.4, three-item lists 10.4
   WARN 20.8 colons per 1,000 words (AI drafts ~9.6, people ~3.8)
-  by category: framing 1, punctuation 1, rhetorical 4, structure 3, vocabulary 10
+  WARN '2023-25 AI word' at 41.7 per 1k words (human essays ~0.5)
+  strong by category: framing 1, rhetorical 3, structure 2, vocabulary 5
 
-== samples/humanized.txt: 94 words, 0 tells (0.0 per 1,000 words)
+== samples/humanized.txt: 94 words, 0 tells (0.0 per 1,000 words); 0 weak signals
   metrics: 7 sentences, mean 13.3 words, CV 0.66, And/But/So 0%, per 1k words: colons 0.0, bold 0.0, parens 0.0, semicolons 0.0
+  register: word length 4.26, MATTR 0.83, function words 48%, per 1k: contractions 0.0, first person 0.0, commas 53.2, dashes 0.0, three-item lists 0.0
 ```
 
 I used it on every case study in my portfolio in December 2026. The biggest problem it surfaced wasn't a word at all. All twelve READMEs shared the same skeleton (TL;DR, "The claim vs. reality", "Deep dive", "Takeaways"), and they averaged far more colons and bold phrases per thousand words than human writing does. A professor reading two of them back to back would have noticed that before any vocabulary.
@@ -115,3 +122,12 @@ Regexes are blunt, and a hit is a reason to look at a sentence, not a verdict on
 13. [Anthropic, "How Claude's text watermarking works" (August 14, 2026; updated September 1)](https://www.anthropic.com/news/claude-text-watermark).
 14. [Claude Help Center, "How Claude marks AI-generated content"](https://support.claude.com/en/articles/16266773-how-claude-marks-ai-generated-content).
 15. [Dathathri et al. (2024), "Scalable watermarking for identifying large language model outputs", *Nature*](https://www.nature.com/articles/s41586-024-08025-4).
+16. [Chakrabarty et al. (2025), "Can AI writing be salvaged? Mitigating idiosyncrasies and improving human-AI alignment in the writing process through edits", CHI 2025](https://arxiv.org/abs/2409.14509).
+17. [Wang et al. (2025), "Is human-like text liked by humans? Multilingual human detection and preference against AI"](https://arxiv.org/abs/2502.11614).
+18. [Bakhshi (2026), "Saying more than they know: a framework for quantifying epistemic-rhetorical miscalibration in large language models"](https://arxiv.org/abs/2604.19768).
+19. [Jakesch, Hancock & Naaman (2023), "Human heuristics for AI-generated language are flawed", *PNAS* 120(11)](https://doi.org/10.1073/pnas.2208839120).
+20. [van Nuenen (2026), "Voice under revision: large language models and the normalization of personal narrative"](https://arxiv.org/abs/2604.22142).
+21. [Abdulhai et al. (2026), "How LLMs distort our written language"](https://arxiv.org/abs/2603.18161).
+22. [Artemova et al. (2025), "Beemo: benchmark of expert-edited machine-generated outputs", NAACL 2025](https://arxiv.org/abs/2411.04032).
+
+`skill/references/tells-2026.md` lists twenty more, including the papers on syntactic templates, lexical diversity, discourse structure and vocabulary drift.

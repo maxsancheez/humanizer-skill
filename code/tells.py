@@ -13,6 +13,9 @@ the Sources section are skipped.
 Usage:
     python3 tells.py FILE [FILE ...]
     cat draft.txt | python3 tells.py -
+    python3 tells.py -q FILE                    # summary and metrics only
+    python3 tells.py --compare ORIGINAL REWRITE # also check the rewrite for
+                                                # drift toward LLM register
 """
 import re
 import statistics
@@ -50,11 +53,27 @@ PATTERNS = [
     ("vocabulary", "promo boilerplate", r"\b(?:nestled in|in the heart of|hidden gem|breathtaking|stunning|game[- ]chang(?:er|ing))\b"),
     ("vocabulary", "performative honesty", r"\b(?:let'?s be honest|let me be honest|I won'?t pretend|to be clear)\b|(?:^|[.!?]\s+)(?:honestly|look),"),
     ("vocabulary", "service voice / leftovers", r"\bI hope this helps\b|\bgreat question\b|\blet me know if\b|\bas an AI\b|\bknowledge cutoff\b|\butm_\w+=|oaicite"),
+    # Syntactic templates writers cut most (Chakrabarty et al. 2025, LAMP corpus)
+    ("template", "a mix of X and Y", r"\b(?:a|an|the) (?:mix|blend|sense|pang|flicker|wave|surge|hint|wash|swirl|knot|mixture|tangle) of \w+(?: \w+)? (?:and|or)\b"),
+    ("template", "the weight/fabric of", r"\bthe (?:weight|fabric|tapestry|rhythm|hum|dance|texture|architecture) of\b"),
+    ("template", "not X, not Y, just Z", r"\bnot \w+, not \w+[,.;:]? (?:just|only|but)\b"),
+    ("template", "even X. maybe especially X", r"\bmaybe (?:especially|even|most of all)\b"),
+    # Performed hesitancy: uncertainty in form, no stated source of doubt (Bakhshi 2026)
+    ("hedging", "performed hesitancy", r"\b(?:deeply|incredibly|highly) nuanced\b|\bno (?:easy|simple) answers?\b|\bno one-size-fits-all\b|\bit (?:all )?depends on how (?:one|you|we) defines?\b|\bfrom a certain (?:perspective|point of view)\b|\bcomplex interplay\b|\bmore complex than (?:it )?(?:seems|appears|first appears)\b|\bthe answer is (?:rarely|never) simple\b"),
     # Punctuation
     ("punctuation", "em dash", r"—"),
     ("punctuation", "curly quote", r"[“”‘’]"),
 ]
 COMPILED = [(c, l, re.compile(p, re.I | re.M)) for c, l, p in PATTERNS]
+
+# Weak signals: things people also write. Rate per 1,000 words in 41,600 words of
+# pre-2022 Paul Graham essays (see references/tells-2026.md, "Calibration").
+# A weak label only counts as a tell when its density is over 3x that baseline.
+WEAK = {
+    "em dash": 1.37, "2026 intensifier": 1.10, "back-to-back questions": 0.74,
+    "2023-25 AI word": 0.50, "rather than": 0.36, "not just X, but Y": 0.29,
+    "3 sentences, same opener": 0.19, "Claude idiom": 0.14, "curly quote": 2.0,
+}
 SENT_SPLIT = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[A-Z0-9\"'(])")
 
 
@@ -110,6 +129,63 @@ def structure_tells(prose, sents):
     return hits
 
 
+FUNCTION_WORDS = set("""a about above after again against all am an and any are as at be because been before
+being below between both but by can could did do does doing down during each few for from further had has
+have having he her here hers herself him himself his how i if in into is it its itself just me more most my
+myself no nor not now of off on once only or other our ours ourselves out over own same she should so some
+such than that the their theirs them themselves then there these they this those through to too under until
+up very was we were what when where which while who whom why will with would you your yours yourself""".split())
+CONTRACTION = re.compile(r"\b\w+'(?:s|t|re|ve|ll|d|m)\b", re.I)
+FIRST_PERSON = re.compile(r"\b(?:I|me|my|mine|myself|we|us|our|ours)\b")
+
+
+def style_profile(prose):
+    """Register markers that LLM rewriting pushes in one direction (van Nuenen 2026)."""
+    toks = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", prose)
+    n = max(len(toks), 1)
+    lower = [w.lower() for w in toks]
+    win = 50
+    if len(lower) > win:
+        mattr = statistics.mean(len(set(lower[i:i + win])) / win for i in range(len(lower) - win + 1))
+    else:
+        mattr = len(set(lower)) / n
+    per_k = 1000 / n
+    return {
+        "word_len": statistics.mean(len(w) for w in toks) if toks else 0,
+        "mattr": mattr,
+        "func_ratio": sum(1 for w in lower if w in FUNCTION_WORDS) / n,
+        "contractions_k": len(CONTRACTION.findall(prose)) * per_k,
+        "first_person_k": len(FIRST_PERSON.findall(prose)) * per_k,
+        "commas_k": prose.count(",") * per_k,
+        "dashes_k": len(re.findall(r"—|–| - ", prose)) * per_k,
+        "tricolon_k": len(re.findall(r"\b[\w'-]+(?: [\w'-]+){0,3}, [\w'-]+(?: [\w'-]+){0,3},? (?:and|or) [\w'-]+", prose)) * per_k,
+    }
+
+
+def drift_warnings(orig, new):
+    """Directions LLM rewrites move in; a humanizing edit should not move this way."""
+    out = []
+    def pct(k):
+        return (new[k] - orig[k]) / orig[k] if orig[k] else (1.0 if new[k] else 0.0)
+    if pct("word_len") > 0.04:
+        out.append(f"mean word length rose {pct('word_len'):+.0%} (LLM rewrites inflate it ~8%)")
+    if pct("mattr") > 0.04:
+        out.append(f"vocabulary variety rose {pct('mattr'):+.0%}: repeat the plain word instead of cycling synonyms")
+    if pct("func_ratio") < -0.04:
+        out.append(f"function-word share fell {pct('func_ratio'):+.0%} (prose got denser and more nominal)")
+    if orig["contractions_k"] >= 3 and pct("contractions_k") < -0.2:
+        out.append(f"contractions fell {pct('contractions_k'):+.0%}")
+    if orig["first_person_k"] >= 5 and pct("first_person_k") < -0.15:
+        out.append(f"first-person pronouns fell {pct('first_person_k'):+.0%}: keep the writer in the text")
+    if pct("commas_k") > 0.3:
+        out.append(f"commas rose {pct('commas_k'):+.0%} (LLM rewrites add ~67%)")
+    if new["dashes_k"] > orig["dashes_k"]:
+        out.append("dashes were added")
+    if new["tricolon_k"] > orig["tricolon_k"] * 1.3 and new["tricolon_k"] - orig["tricolon_k"] > 2:
+        out.append(f"three-item lists rose from {orig['tricolon_k']:.1f} to {new['tricolon_k']:.1f} per 1k words")
+    return out
+
+
 def metrics(prose, sents):
     words = len(re.findall(r"\b[\w']+\b", prose))
     lens = [len(s.split()) for s in sents]
@@ -124,6 +200,7 @@ def metrics(prose, sents):
     m["bold_per_k"] = len(re.findall(r"\*\*[^*\n]+\*\*", prose)) * per_k
     m["parens_per_k"] = len(re.findall(r"\(", prose)) * per_k
     m["semis_per_k"] = len(re.findall(r";", prose)) * per_k
+    m.update(style_profile(prose))
     return m
 
 
@@ -132,11 +209,17 @@ def metric_warnings(m):
     if "cv" in m and m["cv"] < 0.45:
         out.append(f"sentence lengths are uniform (CV {m['cv']:.2f}; human prose usually 0.5+)")
     if m["sentences"] >= 20 and m["abs_open"] < 0.04:
-        out.append(f"only {m['abs_open']:.0%} of sentences start with And/But/So (people: ~4-12%)")
+        out.append(f"only {m['abs_open']:.0%} of sentences start with And/But/So (essays 12-20%, reference prose 0-6%)")
     if m["words"] >= 400 and m["parens_per_k"] + m["semis_per_k"] < 1:
         out.append("punctuation is all commas and periods (no parentheses or semicolons)")
     if m["colons_per_k"] > 8:
         out.append(f"{m['colons_per_k']:.1f} colons per 1,000 words (AI drafts ~9.6, people ~3.8)")
+    if m["words"] >= 300 and m["tricolon_k"] > 4:
+        out.append(f"{m['tricolon_k']:.1f} three-item 'X, Y and Z' lists per 1,000 words (human essays 0.5-2.4)")
+    if m["words"] >= 300 and m["mattr"] > 0.86:
+        out.append(f"vocabulary variety MATTR {m['mattr']:.2f} (human essays 0.77-0.83): repeat plain words")
+    if m["words"] >= 300 and m["func_ratio"] < 0.40:
+        out.append(f"function words only {m['func_ratio']:.0%} (human essays 43-51%): prose is noun-heavy")
     if m["bold_per_k"] > 4:
         out.append(f"{m['bold_per_k']:.1f} bold phrases per 1,000 words")
     return out
@@ -152,22 +235,47 @@ def report(name, text, quiet=False):
     hits += structure_tells(prose, sents)
     m = metrics(prose, sents)
     warns = metric_warnings(m)
-    per_k = 1000 * len(hits) / max(m["words"], 1)
-    print(f"== {name}: {m['words']} words, {len(hits)} tells ({per_k:.1f} per 1,000 words)")
+    kper = 1000 / max(m["words"], 1)
+    weak_counts = Counter(l for _, l, _ in hits if l in WEAK)
+    dense = {l for l, n in weak_counts.items() if n >= 3 and n * kper > 3 * WEAK[l]}
+    strong = [h for h in hits if h[1] not in WEAK]
+    n_tells = len(strong) + len(dense)
+    print(f"== {name}: {m['words']} words, {n_tells} tells ({n_tells * kper:.1f} per 1,000 words); "
+          f"{sum(weak_counts.values())} weak signals")
     if not quiet:
         for cat, label, phrase in hits:
-            print(f"  [{cat:<11}] {label:<32} \"{phrase}\"")
+            tag = "" if label not in WEAK else (" (weak, dense)" if label in dense else " (weak)")
+            print(f"  [{cat:<11}] {label + tag:<40} \"{phrase}\"")
+    for l in sorted(dense):
+        warns.append(f"'{l}' at {weak_counts[l] * kper:.1f} per 1k words (human essays ~{WEAK[l]:.1f})")
     if "cv" in m:
         print(f"  metrics: {m['sentences']} sentences, mean {m['mean_len']:.1f} words, CV {m['cv']:.2f}, "
               f"And/But/So {m['abs_open']:.0%}, per 1k words: colons {m['colons_per_k']:.1f}, "
               f"bold {m['bold_per_k']:.1f}, parens {m['parens_per_k']:.1f}, semicolons {m['semis_per_k']:.1f}")
+    print(f"  register: word length {m['word_len']:.2f}, MATTR {m['mattr']:.2f}, function words {m['func_ratio']:.0%}, "
+          f"per 1k: contractions {m['contractions_k']:.1f}, first person {m['first_person_k']:.1f}, "
+          f"commas {m['commas_k']:.1f}, dashes {m['dashes_k']:.1f}, three-item lists {m['tricolon_k']:.1f}")
     for w in warns:
         print(f"  WARN {w}")
-    by_cat = Counter(c for c, _, _ in hits)
+    by_cat = Counter(c for c, _, _ in strong)
     if by_cat:
-        print("  by category:", ", ".join(f"{k} {v}" for k, v in sorted(by_cat.items())))
+        print("  strong by category:", ", ".join(f"{k} {v}" for k, v in sorted(by_cat.items())))
     print()
-    return len(hits) + len(warns)
+    return n_tells + len(warns)
+
+
+def compare(orig_path, new_path, quiet):
+    orig_text = open(orig_path, encoding="utf-8").read()
+    new_text = open(new_path, encoding="utf-8").read()
+    total = report(new_path, new_text, quiet)
+    drift = drift_warnings(style_profile(prose_of(orig_text)), style_profile(prose_of(new_text)))
+    print(f"== drift from {orig_path} to {new_path}")
+    if not drift:
+        print("  no drift toward LLM register")
+    for d in drift:
+        print(f"  DRIFT {d}")
+    print()
+    return total + len(drift)
 
 
 def main(argv):
@@ -176,6 +284,11 @@ def main(argv):
     if not args:
         print(__doc__)
         return 2
+    if args[0] == "--compare":
+        if len(args) != 3:
+            print("usage: tells.py --compare ORIGINAL REWRITE")
+            return 2
+        return 1 if compare(args[1], args[2], quiet) else 0
     total = 0
     for path in args:
         text = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()

@@ -77,12 +77,43 @@ Take these literally; synonyms aren't implicated [4].
 - **Claude, from readers:** genuinely, quietly, load-bearing, substrate, surface (verb), "the shape of", "in tension with", meaningfully, importantly, "the real question is", "here's the thing" [13][14]. Anthropic itself names "this isn't [X], it's [Y]" and "quietly" as tells detectors look for [10].
 - **Words that are *not* good tells:** however, thus, hence, nuanced, comprehensive, utilize, moreover (people use them at similar rates) [5][13].
 
+## What the 2025-26 studies add
+
+These come from papers that looked at what readers, editors and classifiers actually react to, not from lists of words.
+
+- **Experts edit the same things.** Professional writers edited LLM paragraphs, and their edits fell into seven groups: awkward word choice (28%), poor sentence structure (20%), unnecessary exposition (18%), clichés (17%), purple prose, lack of specificity and tense inconsistency. When the model was asked to fix its own paragraphs, it didn't get close to the human edits [15]. Templates like "a mix of X and Y", "a sense of" and "the weight of" are part-of-speech patterns that LLMs reuse far more than human writers do [22].
+- **"Slop" is mostly verbosity, irrelevance and tone.** Annotators who rated text for slop agreed most on density and verbosity, then on relevance and tone [16].
+- **Concreteness is the biggest gap.** Across 16 datasets in 9 languages, expert annotators separated human and AI text 87.6% of the time, mostly on concreteness, variation and formatting [17].
+- **Performed hesitancy and tricolon.** LLM argumentative text has about twice the expert rate of hedges with no stated source ("deeply nuanced", "no easy answers") and of tricolon. Rhetorical questions that assert something go the other way: people use them about twice as often [18].
+- **Lay readers go by the wrong cues.** People counted first person, contractions and family topics as human, but in the data contractions leaned AI, and grammar errors, rare word pairs and long words leaned human. These cues are easy to fake, which is why faking them proves nothing [19].
+- **Human edits work and LLM edits don't.** Moderate edits by experts cut detector AUROC by up to 22%. Edits made by an LLM barely moved it [20].
+- **LLM revision changes meaning.** When essays were revised by LLMs, 68.9% more of them ended up with a neutral stance. Even "fix the grammar only" edits pushed meaning in the same direction across models [21].
+- **LLM revision changes register.** Rewriting personal narratives cut contractions by about 31%, first person by about 9% and function words by about 8%. Word length rose 8.5%, MTLD 53%, commas 67% and dashes 326%. Prompts to keep the voice reduced this by only about a third, and Claude sometimes added stylization in response [23]. Run `tells.py --compare` on every rewrite.
+- **Vocabulary is too varied, not too plain.** Newer ChatGPT models are further from humans on lexical diversity than older ones, because they're more varied. Repeat the plain word [24].
+- **Structure repeats across documents.** Models reuse the same discourse skeleton even when the content changes [25]. In fiction, AI over-explains themes and escalates flatly, and Claude's stories are among the flattest [26]. Models are so consistent that a classifier can tell which model wrote a text 97.1% of the time [27]. Writing with a model also makes different writers' content more alike [28].
+- **Vocabulary keeps drifting.** After "delve" was pointed out, authors stopped using it, while other LLM-favored words kept rising [29]. People now use LLM words in unscripted speech, so a single word proves nothing [30]. Slop-pattern frequencies can run over 1000x the human rate, which is why phrase lists still catch raw output [31]. News text written by LLMs differs from human news on lexical, syntactic and morphological measures too [32].
+- **Practitioner skills.** blader/humanizer has the model match a voice, audit itself in a second pass, and ask instead of inventing [33]. stop-slop keeps separate phrase, structure and example files, prefers two items to three, rules out "false agency" (things doing what people do), and scores the result out of 50, revising anything under 35 [34].
+
+## Calibration
+
+`tells.py` was checked against pre-2022 human prose: 41.6k words of Paul Graham essays and a set of Econlib encyclopedia entries. On the essays it finds 0.2 strong tells per 1,000 words.
+
+| Measure | Pre-2022 human prose | Claude-assisted READMEs in this portfolio |
+|---|---|---|
+| Three-item "X, Y and Z" series per 1k words | 0.5 to 2.4 | 3.5 to 15.8 |
+| MATTR (window 50) | 0.77 to 0.83 | 0.80 to 0.86 |
+| Function words | 43 to 51% | 38 to 47% (most 40 to 43%) |
+| Sentences starting And/But/So | essays 12 to 20%, reference prose 0 to 6% | about 5% in Claude rewrites [5] |
+
+Some signals turned up in the human essays often enough to count only as weak signals. They are flagged only when there are at least three hits at more than three times the human rate. Human rates per 1k words: em dash 1.37, 2026 intensifiers 1.10, back-to-back questions 0.74, 2023-25 AI words 0.50, "rather than" 0.36, "not just X, but Y" 0.29, three sentences with the same opener 0.19, Claude idioms 0.14. Back-to-back questions and em dashes are mostly something readers *believe* is a tell. The measurements don't back that up much.
+
 ## What not to do
 
 - Don't introduce typos, slang or "errors" to look human. Detectors and readers both catch junk, and it hurts credibility with academics [8].
 - Don't run text through a chain of paraphrasers; fluency drops and Pangram-type detectors still catch most of it [8].
 - Don't over-apply one fix everywhere (every paragraph ending on a short sentence, every sentence starting with "And"). A uniformly applied fix is a new tell.
 - Don't claim the result is undetectable.
+- Don't trust a second LLM pass to fix the first. It adds the same register drift and moves meaning toward neutral [20][21][23]. The last pass should be the writer's.
 
 ## Sources
 
@@ -100,3 +131,23 @@ Take these literally; synonyms aren't implicated [4].
 12. Dathathri et al. (2024), "Scalable watermarking for identifying large language model outputs", Nature. https://www.nature.com/articles/s41586-024-08025-4
 13. r/ClaudeAI, "I pulled ~90,000 Reddit posts about what makes writing 'sound like AI'" (2026), and its comments. https://www.reddit.com/r/ClaudeAI/comments/1ucpw87/
 14. r/ClaudeAI, "What are some common giveaways of Claude AI writing?" (2026). https://www.reddit.com/r/ClaudeAI/comments/1vonba5/
+15. Chakrabarty et al. (2024; CHI 2025), "Can AI writing be salvaged? Mitigating idiosyncrasies and improving human-AI alignment in the writing process through edits". https://arxiv.org/abs/2409.14509
+16. Shaib et al. (2025), "Measuring AI 'slop' in text". https://arxiv.org/abs/2509.19163
+17. Wang et al. (2025), "Is human-like text liked by humans? Multilingual human detection and preference against AI". https://arxiv.org/abs/2502.11614
+18. Bakhshi (2026), "Saying more than they know: a framework for quantifying epistemic-rhetorical miscalibration in large language models". https://arxiv.org/abs/2604.19768
+19. Jakesch, Hancock & Naaman (2023), "Human heuristics for AI-generated language are flawed", PNAS 120(11). https://doi.org/10.1073/pnas.2208839120
+20. Artemova et al. (2024; NAACL 2025), "Beemo: benchmark of expert-edited machine-generated outputs". https://arxiv.org/abs/2411.04032
+21. Abdulhai et al. (2026), "How LLMs distort our written language". https://arxiv.org/abs/2603.18161
+22. Shaib et al. (2024), "Detection and measurement of syntactic templates in generated text". https://arxiv.org/abs/2407.00211
+23. van Nuenen (2026), "Voice under revision: large language models and the normalization of personal narrative". https://arxiv.org/abs/2604.22142
+24. Kendro et al. (2025), "Do LLMs produce texts with 'human-like' lexical diversity?". https://arxiv.org/abs/2508.00086
+25. Namuduri et al. (2025), "QUDsim: quantifying discourse similarities in LLM-generated text". https://arxiv.org/abs/2504.09373
+26. Russell et al. (2026), "StoryScope: investigating idiosyncrasies in AI fiction". https://arxiv.org/abs/2604.03136
+27. Sun et al. (2025), "Idiosyncrasies in large language models". https://arxiv.org/abs/2502.12150
+28. Padmakumar & He (2023), "Does writing with language models reduce content diversity?". https://arxiv.org/abs/2309.05196
+29. Geng & Trotta (2025), "Human-LLM coevolution: evidence from academic writing". https://arxiv.org/abs/2502.09606
+30. Yakura et al. (2024), "Empirical evidence of large language model's influence on human spoken communication". https://arxiv.org/abs/2409.01754
+31. Paech et al. (2025), "Antislop: a comprehensive framework for identifying and eliminating repetitive patterns in language models". https://arxiv.org/abs/2510.15061
+32. Muñoz-Ortiz et al. (2023), "Contrasting linguistic patterns in human and LLM-generated news text". https://arxiv.org/abs/2308.09067
+33. blader/humanizer (GitHub). https://github.com/blader/humanizer
+34. hardikpandya/stop-slop (GitHub). https://github.com/hardikpandya/stop-slop
